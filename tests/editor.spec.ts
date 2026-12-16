@@ -104,7 +104,7 @@ test('拖动并重新归属、折叠、重做、布局和样式', async ({ page 
   await title(page, '增大字号').click()
   await expect(dest).toHaveCSS('font-size', '18px')
   await page.getByText('画布', { exact: true }).click()
-  await page.getByText('组织架构', { exact: true }).click()
+  await page.getByText('组织结构图', { exact: true }).click()
   await title(page, '深色模式').click()
   await expect(page.locator('.app')).toHaveClass(/dark/)
   await page.getByText('逻辑图', { exact: true }).click()
@@ -191,6 +191,7 @@ test('三千节点导入、缩放总览、查找末端主题及完整导出', as
     const text = execFileSync('pdftotext', ['-raw', path, '-'], { encoding: 'utf8' }).replace(/\s/g, '')
     expect(text.match(/主题编号/g)).toHaveLength(3000)
   }
+  await page.keyboard.press('Escape') // 选中时直接输入数字会编辑主题
   await page.keyboard.press('1')
   await expect(page.locator('.overview-note')).toBeVisible()
 })

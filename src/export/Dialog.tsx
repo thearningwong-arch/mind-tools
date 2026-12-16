@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Download, LoaderCircle } from 'lucide-react'
 import { Modal, type Close } from '../components/Dialogs'
-import { get, notify } from '../core/store'
+import { markdown } from './markdown'
+import { get, notify, saveNow } from '../core/store'
 import type { MapFile } from '../core/model'
 import type { Scene } from '../core/layout'
 import { pageMetrics, pngImage, svgImage } from './graphics'
@@ -15,6 +16,13 @@ function download(name: string, blob: Blob) {
 }
 export function exportJson(doc: MapFile) {
   download(doc.name + '.json', new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' }))
+}
+export function saveDocument() {
+  void saveNow()
+  exportJson(get().doc)
+}
+export function exportMarkdown(doc: MapFile) {
+  download(doc.name + '.md', new Blob([markdown(doc)], { type: 'text/markdown;charset=utf-8' }))
 }
 const papers: Record<string, number[]> = {
   A4: [210, 297],

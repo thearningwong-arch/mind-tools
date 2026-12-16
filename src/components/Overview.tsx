@@ -10,7 +10,7 @@ export function Overview({ scene }: { scene: Scene }) {
   const [x, y, k] = useStore((s) => s.transform)
   const paths = useMemo(() => {
     const groups = new Map<string, Path2D>()
-    for (const { color, path } of scene.wires) {
+    for (const { color, path } of [...scene.wires, ...scene.guides, ...scene.marks]) {
       if (!groups.has(color)) groups.set(color, new Path2D())
       groups.get(color)!.addPath(new Path2D(path))
     }

@@ -1,3 +1,4 @@
+import { arrange, decorate, extent, type Guide, type MarkShape } from './geometry'
 import { imageBox } from './image'
 import { childrenOf, fonts, palettes, type MapFile, type Topic, type Line } from './model'
 import { icons } from './art'
@@ -21,11 +22,26 @@ export type Box = Rect & {
   art: number
   picture?: Rect
   captionOffset: number
+  infoHeight: number
   border: string
   textWidth: number
 }
-export type Wire = { path: string; color: string; weight: number; dot?: { x: number; y: number } }
-export type Scene = { boxes: Box[]; wires: Wire[]; bounds: Rect; bg: string; org: boolean }
+export type Wire = {
+  child?: string
+  path: string
+  color: string
+  weight: number
+  dot?: { x: number; y: number }
+}
+export type Scene = {
+  marks: MarkShape[]
+  guides: Guide[]
+  boxes: Box[]
+  wires: Wire[]
+  bounds: Rect
+  bg: string
+  org: boolean
+}
 const tint = (hex: string, ratio: number, base: string) => {
   const rgb = [1, 3, 5].map((i) => {
     const at = (c: string) => parseInt(c.slice(i, i + 2), 16)
@@ -102,7 +118,8 @@ function box(
   )
   const captionOffset = image ? image.h + 8 : 0
   const padding = root ? 14 : mid ? 11 : image ? 10 : 6
-  const h = lines.length * lineHeight + 2 * padding + captionOffset
+  const infoHeight = topic.note || topic.link ? 24 : 0
+  const h = infoHeight + lines.length * lineHeight + 2 * padding + captionOffset
   const fill =
     s.fill ??
     (root
@@ -144,6 +161,7 @@ function box(
     art,
     picture: image && { ...image, x: (w - image.w) / 2, y: padding },
     captionOffset,
+    infoHeight,
     radius: Math.min(h / 2, w / 2, s.radius ?? (root ? 16 : mid ? 12 : 8)),
     border:
       mid && !s.fill ? tint(accent, dark ? 0.45 : 0.32, dark ? '#181822' : '#ffffff') : 'transparent',
@@ -179,6 +197,8 @@ export function layout(doc: MapFile, dark = false): Scene {
     wires: Wire[] = [],
     byId = new Map<string, Box>()
   const queue = [{ topic: topics[0], depth: 0, side: 1, accent: colors[0] }]
+  for (const topic of topics)
+    if (topic.free) queue.push({ topic, depth: 1, side: 1, accent: colors[topic.summary ? 3 : 1] })
   for (const { topic, depth, side, accent } of queue) {
     const kids = children.get(topic.id) ?? [],
       b = box(topic, depth, side, kids.length, accent, doc.background ? isDark(bg) : dark)
@@ -233,16 +253,12 @@ export function layout(doc: MapFile, dark = false): Scene {
     }
     spans.set(p, { min, max })
   }
-  let x = Infinity,
-    y = Infinity,
-    r = -Infinity,
-    bottom = -Infinity
   for (const b of boxes) {
     const t = b.topic,
       p = t.parent ? byId.get(t.parent) : null
     if (!p) {
-      b.x = -b.w / 2
-      b.y = -b.h / 2
+      b.x = (t.free?.x ?? 0) - b.w / 2
+      b.y = (t.free?.y ?? 0) - b.h / 2
     } else {
       const gap = org ? 64 : b.depth === 1 ? 92 : 51
       const pos = offsets.get(b)!
@@ -254,12 +270,21 @@ export function layout(doc: MapFile, dark = false): Scene {
         const d = Math.max(28, gap + b.side * (t.dx ?? 0))
         b.x = b.side === 1 ? p.x + p.w + d : p.x - b.w - d
       }
-      wires.push(connect(p, b, org, t.style?.line ?? doc.line))
     }
-    x = Math.min(x, b.x)
-    y = Math.min(y, b.y - b.art)
-    r = Math.max(r, b.x + b.w)
-    bottom = Math.max(bottom, b.y + b.h)
   }
-  return { boxes, wires, bounds: { x, y, w: r - x, h: bottom - y }, bg, org }
+  const guides: Guide[] = [],
+    extents: Rect[] = [],
+    custom = new Map<string, Wire | null>()
+  arrange(doc, boxes[0], byId, children, guides, extents, custom)
+  const marks = decorate(doc, byId, children, guides, extents)
+  const visible = boxes.filter((b) => byId.has(b.topic.id))
+  for (const b of visible) {
+    const t = b.topic
+    if (!t.parent) continue
+    const wire = custom.has(t.id)
+      ? custom.get(t.id)
+      : connect(byId.get(t.parent)!, b, org, t.style?.line ?? doc.line)
+    if (wire) wires.push({ ...wire, child: t.id })
+  }
+  return { boxes: visible, wires, marks, guides, bounds: extent([...visible, ...extents]), bg, org }
 }

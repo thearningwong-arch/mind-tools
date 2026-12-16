@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, protocol, session, dialog } = require('electron')
+const { app, BrowserWindow, Menu, protocol, session, dialog, shell } = require('electron')
 const { readFile } = require('node:fs/promises')
 const path = require('node:path')
 
@@ -41,7 +41,14 @@ function openWindow() {
     title: 'Mind Lite', backgroundColor: '#fbfbfe',
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
-  win.webContents.setWindowOpenHandler(() => ({action:'deny'}))
+  win.webContents.setWindowOpenHandler(({url}) => {
+    if (URL.canParse(url)) {
+      const target = new URL(url)
+      if (['https:', 'http:'].includes(target.protocol) && !target.username && !target.password)
+        void shell.openExternal(target.href).catch(() => dialog.showErrorBox('打开失败', '请检查默认浏览器设置。'))
+    }
+    return {action:'deny'}
+  })
   win.webContents.on('will-navigate', event => event.preventDefault())
   let closing = false
   win.on('close', async event => {
@@ -80,7 +87,7 @@ else {
     const ses = session.defaultSession
     ses.setPermissionRequestHandler((_, permission, callback) => callback(permission === 'clipboard-sanitized-write'))
     ses.on('will-download', (event, item) => {
-      if (!item.getURL().startsWith('blob:' + origin + '/') || !/\.(pdf|json|png|svg)$/i.test(item.getFilename())) {
+      if (!item.getURL().startsWith('blob:' + origin + '/') || !/\.(pdf|json|png|svg|md)$/i.test(item.getFilename())) {
         event.preventDefault()
         return
       }

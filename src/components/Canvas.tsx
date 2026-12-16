@@ -1,3 +1,8 @@
+import { TopicTools } from './TopicTools'
+import { saveDocument } from '../export/Dialog'
+import { Marks } from './Marks'
+import { selectMore, finishRelation, floating } from '../core/store'
+import { StickyNote, Link2 } from 'lucide-react'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ReactFlow,
@@ -62,6 +67,12 @@ function Editor({ b }: { b: Box }) {
       onKeyDown={(e) => {
         e.stopPropagation()
         if (ime.current || e.nativeEvent.isComposing || e.keyCode === 229) return
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault()
+          finish()
+          saveDocument()
+          return
+        }
         if (e.key === 'Escape') {
           e.preventDefault()
           finish(true)
@@ -116,6 +127,7 @@ const TopicNode = memo(function TopicNode({
         width: b.w,
         height: b.h,
         paddingTop: b.captionOffset,
+        paddingBottom: b.infoHeight,
         fontFamily: b.font,
         fontSize: b.size,
         fontWeight: b.bold ? 700 : 400,
@@ -147,6 +159,26 @@ const TopicNode = memo(function TopicNode({
         </span>
       )}
       <span className="whitespace-pre text-center">{b.lines.join('\n')}</span>
+      {b.infoHeight > 0 && (
+        <div className="topic-info nodrag nopan" onDoubleClick={(e) => e.stopPropagation()}>
+          {t.note && (
+            <button
+              title={'笔记 · ' + t.note.slice(0, 120)}
+              onClick={() => {
+                select(t.id)
+                set({ dialog: 'note' })
+              }}
+            >
+              <StickyNote size={15} />
+            </button>
+          )}
+          {t.link && (
+            <a href={t.link} target="_blank" rel="noopener noreferrer" title={'打开链接 · ' + t.link}>
+              <Link2 size={16} />
+            </a>
+          )}
+        </div>
+      )}
       {editing && <Editor b={b} />}
       {!editing && (
         <div
@@ -207,6 +239,8 @@ export function Canvas({
     tick = useMind((s) => s.fit)
   const grid = useMind((s) => s.doc.grid),
     dark = useMind((s) => s.dark)
+  const extra = useMind((s) => s.extra),
+    connecting = useMind((s) => s.connecting)
   const [drag, setDrag] = useState<Drag | null>(null)
   const [zoom, setZoom] = useState(1)
   const { boxes, bounds, org } = scene
@@ -248,7 +282,7 @@ export function Canvas({
     if (
       x < 42 ||
       x + b.w * v.zoom > width - 38 ||
-      y < 40 ||
+      y < 74 ||
       y + b.h * v.zoom > height - 50 ||
       v.zoom < 0.48
     ) {
@@ -276,7 +310,7 @@ export function Canvas({
     () =>
       visible.map((b): MindNode => {
         const id = b.topic.id,
-          active = id === selected,
+          active = id === selected || extra.includes(id),
           moved = drag?.ids.has(id)
         return {
           id,
@@ -284,19 +318,19 @@ export function Canvas({
           width: b.w,
           height: b.h,
           position: { x: b.x + (moved ? drag!.x : 0), y: b.y + (moved ? drag!.y : 0) },
-          draggable: mode === 'select' && b.depth > 0 && !editing,
+          draggable: mode === 'select' && b.depth > 0 && !editing && !connecting,
           zIndex: active ? 5 : moved ? 4 : 0,
           data: { b, selected: active, editing: id === editing, org, target: drag?.target === id },
         }
       }),
-    [visible, selected, editing, drag, org, mode],
+    [visible, selected, editing, drag, org, mode, extra, connecting],
   )
   const wires = useMemo(() => {
     if (overview) return []
     if (transform && !drag) {
       const [x, y, k] = transform
-      return scene.wires.filter((_, i) => {
-        const b = boxes[i + 1],
+      return scene.wires.filter((wire) => {
+        const b = lookup.get(wire.child!)!,
           p = lookup.get(b.topic.parent!)!
         return (
           x + Math.min(p.x, b.x) * k < width + 60 &&
@@ -308,13 +342,12 @@ export function Canvas({
     }
     if (!drag) return scene.wires
     const m = (b: Box) => (drag.ids.has(b.topic.id) ? { ...b, x: b.x + drag.x, y: b.y + drag.y } : b)
-    return boxes
-      .slice(1)
-      .map((b, i) =>
-        drag.ids.has(b.topic.id)
-          ? connect(m(lookup.get(b.topic.parent!)!), m(b), org, b.topic.style?.line ?? get().doc.line)
-          : scene.wires[i],
-      )
+    return scene.wires.map((wire) => {
+      const b = lookup.get(wire.child!)!
+      return drag.ids.has(b.topic.id)
+        ? connect(m(lookup.get(b.topic.parent!)!), m(b), org, b.topic.style?.line ?? get().doc.line)
+        : wire
+    })
   }, [drag, boxes, org, scene.wires, lookup, overview, transform, width, height])
   const start = (n: MindNode) => {
     moving.current = { key: n.id, ids: subtree(get().doc.topics, n.id), x: 0, y: 0, target: null }
@@ -341,7 +374,21 @@ export function Canvas({
     setDrag(moving.current)
   }
   return (
-    <main className={'canvas flex-1 relative min-w-0 ' + mode} style={{ background: scene.bg }}>
+    <main
+      onDoubleClick={(e) => {
+        if (
+          !overview &&
+          mode === 'select' &&
+          e.target instanceof Element &&
+          e.target.classList.contains('react-flow__pane')
+        ) {
+          floating(rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }))
+        }
+      }}
+      className={'canvas flex-1 relative min-w-0 ' + mode}
+      style={{ background: scene.bg }}
+    >
+      {(!zen || connecting) && <TopicTools />}
       <ReactFlow<MindNode>
         nodes={nodes}
         nodeTypes={nodeTypes}
@@ -354,7 +401,7 @@ export function Canvas({
         zoomOnDoubleClick={false}
         deleteKeyCode={null}
         panOnDrag
-        panActivationKeyCode="Space"
+        panActivationKeyCode={null}
         preventScrolling
         proOptions={{ hideAttribution: true }}
         onMove={(_, v) => setZoom(v.zoom)}
@@ -372,12 +419,10 @@ export function Canvas({
           context(e.clientX, e.clientY)
         }}
         onNodeClick={(e, n) => {
-          if (
-            mode === 'select' &&
-            !(e.target as HTMLElement).closest('textarea,button') &&
-            get().editing !== n.id
-          )
-            select(n.id)
+          if ((e.target as HTMLElement).closest('textarea,button,a')) return
+          if (connecting) return finishRelation(n.id)
+          if (e.ctrlKey || e.metaKey || e.shiftKey) return selectMore(n.id)
+          if (mode === 'select' && get().editing !== n.id) select(n.id)
         }}
         onPaneClick={(e) => {
           select(null)
@@ -397,6 +442,17 @@ export function Canvas({
         )}
         <ViewportPortal>
           <svg className="wires" width="1" height="1" overflow="visible">
+            {!overview &&
+              scene.guides.map((g, i) => (
+                <path
+                  key={'guide' + i}
+                  d={g.path}
+                  fill="none"
+                  stroke={g.color}
+                  strokeWidth={g.weight}
+                  strokeLinejoin="round"
+                />
+              ))}
             {wires.map(({ path, color, weight, dot }, i) => (
               <g key={i}>
                 <path
@@ -411,6 +467,7 @@ export function Canvas({
               </g>
             ))}
           </svg>
+          {!overview && <Marks scene={scene} lookup={lookup} />}
         </ViewportPortal>
       </ReactFlow>
       {overview && <Overview scene={scene} />}

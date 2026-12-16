@@ -14,13 +14,12 @@ import {
   Pipette,
 } from 'lucide-react'
 import { get, set, useMind, change, styleTopic, patchTopic, select, switchLayout } from '../core/store'
-import { palettes, type Line, type Style, type Layout } from '../core/model'
+import { layouts, palettes, type Line, type Style } from '../core/model'
 import type { Scene } from '../core/layout'
 import { icons } from '../core/art'
 import { SymbolIcon } from './Canvas'
 
 const colors = ['灵动紫', '晴空蓝', '暖日橙', '青森林', '蔷薇粉', '石墨灰']
-const layouts: Layout[] = ['mind', 'tree', 'org']
 const paths = ['M10 19C28 19 25 7 40 7', 'M10 19H25V7H40', 'M10 19L40 7']
 const lines: Line[] = ['curve', 'step', 'straight']
 function LinePicker({ value, update }: { value: Line; update: (line: Line) => void }) {
@@ -51,6 +50,33 @@ function LinePicker({ value, update }: { value: Line; update: (line: Line) => vo
   )
 }
 function LayoutIcon({ i }: { i: number }) {
+  if (i === 3)
+    return (
+      <svg width="48" height="34" viewBox="0 0 48 34" fill="currentColor">
+        <path d="M3 17H45M10 17V8M24 17V26M38 17V8" stroke="currentColor" strokeWidth="2" />
+        {[10, 24, 38].map((x) => (
+          <rect key={x} x={x - 6} y={x === 24 ? 24 : 3} width="12" height="7" rx="2" />
+        ))}
+      </svg>
+    )
+  if (i === 4)
+    return (
+      <svg width="48" height="34" viewBox="0 0 48 34" fill="currentColor">
+        {[4, 18, 32].flatMap((x) =>
+          [4, 14, 24].map((y) => (
+            <rect
+              key={x + '-' + y}
+              x={x}
+              y={y}
+              rx={2}
+              width={12}
+              height={7}
+              opacity={y === 4 ? 1 : 0.52}
+            />
+          )),
+        )}
+      </svg>
+    )
   return (
     <svg width="48" height="34" viewBox="0 0 48 34" fill="currentColor">
       <path
@@ -142,7 +168,7 @@ function ThemePanel({ bg }: { bg: string }) {
               <em>
                 <LayoutIcon i={i} />
               </em>
-              {['思维导图', '逻辑图', '组织架构'][i]}
+              {['思维导图', '逻辑图', '组织结构图', '时间轴', '矩阵'][i]}
             </button>
           ))}
         </div>

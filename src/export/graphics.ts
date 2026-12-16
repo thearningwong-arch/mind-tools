@@ -1,3 +1,4 @@
+import { fonts } from '../core/model'
 import { icons, rocket } from '../core/art'
 import type { Scene, Rect } from '../core/layout'
 
@@ -25,6 +26,7 @@ export function graphics(scene: Scene) {
   const shapes: Shape[] = [],
     labels: Label[] = [],
     images: (Rect & { data: string })[] = []
+  for (const g of scene.guides) shapes.push({ x: 0, y: 0, d: g.path, stroke: g.color, width: g.weight })
   for (const wire of scene.wires) {
     const { path, weight, color, dot } = wire
     shapes.push({ x: 0, y: 0, d: path, stroke: color, width: weight })
@@ -42,7 +44,19 @@ export function graphics(scene: Scene) {
       const p = b.picture
       images.push({ ...p, x: x + p.x, y: y + p.y, data: topic.image.data })
     }
-    const centerY = y + (h + b.captionOffset) / 2
+    const centerY = y + (h + b.captionOffset - b.infoHeight) / 2
+    if (b.infoHeight)
+      labels.push({
+        x: x + w / 2,
+        y: y + h - 9,
+        text: [topic.note && '笔记', topic.link && '链接'].filter(Boolean).join(' · '),
+        size: 11,
+        font: fonts.sans,
+        color: b.color,
+        bold: false,
+        italic: false,
+        width: w,
+      })
     const iconSize = b.iconWidth - 9
     if (b.iconWidth)
       shapes.push({
@@ -67,6 +81,25 @@ export function graphics(scene: Scene) {
           width: b.textWidth + 3,
         })
     })
+  }
+  for (const m of scene.marks) {
+    shapes.push({ x: 0, y: 0, d: m.path, stroke: m.color, width: m.weight })
+    if (m.arrow) shapes.push({ x: 0, y: 0, d: m.arrow, stroke: m.color, width: m.weight })
+    if (m.text) {
+      const { x, y, w, h } = m.label
+      shapes.push({ x, y, d: 'M0 0H' + w + 'V' + h + 'H0Z', stroke: m.color, fill: scene.bg, width: 1 })
+      labels.push({
+        x: x + w / 2,
+        y: y + 16.5,
+        text: m.text,
+        size: 13,
+        font: fonts.sans,
+        color: m.color,
+        bold: false,
+        italic: false,
+        width: w,
+      })
+    }
   }
   return { shapes, labels, images }
 }

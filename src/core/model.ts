@@ -1,6 +1,28 @@
 import { parseImage, type TopicImage } from './image'
 
-export type Layout = 'mind' | 'tree' | 'org'
+export const layouts = ['mind', 'tree', 'org', 'timeline', 'matrix'] as const
+export type Layout = (typeof layouts)[number]
+export type Point = { x: number; y: number }
+export type Relation = {
+  id: string
+  from: string
+  to: string
+  text: string
+  start?: Point
+  end?: Point
+  bend?: Point
+}
+export type Frame = { id: string; members: string[]; text: string }
+
+export function webLink(value: string) {
+  try {
+    const url = new URL(value)
+    if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) return url.href
+  } catch {
+    /* incomplete URL */
+  }
+}
+
 export type Line = 'curve' | 'step' | 'straight'
 export type Style = {
   size?: number
@@ -22,6 +44,10 @@ export type Topic = {
   collapsed?: boolean
   icon?: string
   image?: TopicImage
+  note?: string
+  link?: string
+  free?: Point
+  summary?: string[]
   style?: Style
   dx?: number
   dy?: number
@@ -38,6 +64,8 @@ export type MapFile = {
   line: Line
   grid: boolean
   background?: string
+  relations?: Relation[]
+  frames?: Frame[]
 }
 export const palettes = [
   ['#7255ed', '#9563ec', '#518ef5', '#26b8ac', '#ff9147', '#f06d93', '#5fbc75'],
@@ -128,6 +156,15 @@ export function importMap(data: string): MapFile {
     typeof a.name !== 'string'
   )
     bad()
+  function point(p?: Point, anchor = false) {
+    if (p === undefined) return
+    if (
+      !p ||
+      ![p.x, p.y].every((n) => Number.isFinite(n) && (anchor ? n >= 0 && n <= 1 : Math.abs(n) < 1e7))
+    )
+      return bad()
+    return { x: p.x, y: p.y }
+  }
   const ids = new Set<string>()
   const topics: Topic[] = a.topics.map((t: Topic) => {
     if (
@@ -158,6 +195,10 @@ export function importMap(data: string): MapFile {
     return {
       id: t.id,
       parent: t.parent,
+      free: point(t.free),
+      summary: t.summary,
+      note: typeof t.note === 'string' ? t.note : undefined,
+      link: typeof t.link === 'string' ? webLink(t.link) : undefined,
       text: t.text,
       side: t.side === -1 ? -1 : 1,
       style,
@@ -169,12 +210,71 @@ export function importMap(data: string): MapFile {
       dy: offset(t.dy),
     }
   })
-  if (subtree(topics, topics[0].id).size !== topics.length) bad()
+  function members(keys: string[]) {
+    if (!Array.isArray(keys) || !keys.length || !keys.every((k) => ids.has(k))) return bad()
+    return [...new Set(keys)]
+  }
+  for (const t of topics) {
+    if (t.parent !== null && !ids.has(t.parent)) bad()
+    if (!!t.free !== (t !== topics[0] && t.parent === null)) bad()
+    if (t.summary !== undefined) {
+      if (!t.free || !Array.isArray(t.summary) || t.summary.includes(t.id)) bad()
+      t.summary = members(t.summary)
+    }
+  }
+  // Reject cycles through summary membership as well as ordinary parent cycles.
+  const dependents = new Map<string, string[]>()
+  const pending = new Map<string, number>()
+  const ready: string[] = []
+  for (const t of topics) {
+    const dependencies = t.parent ? [t.parent] : (t.summary ?? [])
+    if (!dependencies.length) ready.push(t.id)
+    pending.set(t.id, dependencies.length)
+    for (const id of dependencies) {
+      if (!dependents.has(id)) dependents.set(id, [])
+      dependents.get(id)!.push(t.id)
+    }
+  }
+  for (const id of ready)
+    for (const child of dependents.get(id) ?? []) {
+      const count = pending.get(child)! - 1
+      pending.set(child, count)
+      if (!count) ready.push(child)
+    }
+  if (ready.length !== topics.length) bad()
+  const marks = new Set<string>()
+  function mark(m: Frame | Relation) {
+    if (
+      !m ||
+      typeof m.id !== 'string' ||
+      !/^[a-zA-Z0-9_-]{1,100}$/.test(m.id) ||
+      marks.has(m.id) ||
+      typeof m.text !== 'string'
+    )
+      return bad()
+    marks.add(m.id)
+    return { id: m.id, text: m.text }
+  }
+  if (!Array.isArray(a.frames ?? []) || !Array.isArray(a.relations ?? [])) bad()
+  const frames = (a.frames ?? []).map((f: Frame) => ({ ...mark(f), members: members(f.members) }))
+  const relations = (a.relations ?? []).map((r: Relation) => {
+    if (!r || !ids.has(r.from) || !ids.has(r.to) || r.from === r.to) return bad()
+    return {
+      ...mark(r),
+      from: r.from,
+      to: r.to,
+      start: point(r.start, true),
+      end: point(r.end, true),
+      bend: point(r.bend),
+    }
+  })
   return {
     ...newMap(),
     name: a.name.trim().slice(0, 100) || '导入的导图',
     topics,
-    layout: a.layout === 'org' || a.layout === 'tree' ? a.layout : 'mind',
+    frames,
+    relations,
+    layout: layouts.includes(a.layout) ? a.layout : 'mind',
     palette: Number.isInteger(a.palette) && palettes[a.palette] ? a.palette : 0,
     line: validLine(a.line) ? a.line : 'curve',
     grid: a.grid !== false,

@@ -1,3 +1,6 @@
+import { branch, cloneBranch, removeTopic, reordered } from './structure'
+import type { Point, Relation } from './model'
+import { layout } from './layout'
 import { create } from 'zustand'
 import {
   newMap,
@@ -13,6 +16,10 @@ import { persist, readMaps, removeMap, readText, forgetText } from './storage'
 
 type Entry = { doc: MapFile; selected: string | null }
 type State = Entry & {
+  extra: string[]
+  connecting: string | null
+  mark: string | null
+  dialog: 'note' | 'link' | 'label' | null
   ready: boolean
   files: MapFile[]
   past: Entry[]
@@ -33,6 +40,10 @@ export const useMind = create<State>(() => ({
   past: [],
   future: [],
   selected: null,
+  extra: [],
+  connecting: null,
+  mark: null,
+  dialog: null,
   editing: null,
   mode: 'select',
   dark: localStorage.getItem('theme') === 'dark',
@@ -95,6 +106,10 @@ export function openFile(doc: MapFile, created = false) {
     doc,
     editing: null,
     selected: null,
+    extra: [],
+    connecting: null,
+    mark: null,
+    dialog: null,
     past: [],
     future: [],
     fit: get().fit + 1,
@@ -125,6 +140,9 @@ export function select(key: string | null, edit = false, initial?: string) {
   const panel = get().panel
   set({
     selected: key,
+    extra: [],
+    connecting: null,
+    mark: null,
     editing: edit ? key : null,
     initial,
     panel: panel ? (key ? 'style' : 'canvas') : null,
@@ -162,25 +180,123 @@ export function selectedTopic() {
   const { doc, selected } = get()
   return doc.topics.find((t) => t.id === selected) ?? doc.topics[0]
 }
-export function insert(sibling = false, text?: string) {
+export function insert(sibling = false, text?: string, before = false) {
   const { topics } = get().doc,
     src = selectedTopic()
+  if (sibling && src.free) return floating({ x: src.free.x, y: src.free.y + (before ? -100 : 100) })
   const parent = (sibling ? src.parent : null) ?? src.id
   const first = parent === topics[0].id
   const node: Topic = { id: id(), parent, text: text ?? (first ? '分支主题' : '子主题') }
   if (first) Object.assign(node, branchInfo(topics), sibling && src.parent ? { side: src.side } : {})
   const next = topics.map((t) => (t.id === parent && t.collapsed ? { ...t, collapsed: false } : t))
-  next.splice(sibling && src.parent ? topics.indexOf(src) + 1 : topics.length, 0, node)
+  next.splice(sibling && src.parent ? topics.indexOf(src) + (before ? 0 : 1) : topics.length, 0, node)
   change({ topics: next })
   select(node.id, text === undefined)
 }
-export function erase() {
+export function erase(only = false) {
+  const { doc, mark } = get()
+  if (mark) {
+    change({
+      relations: doc.relations?.filter((r) => r.id !== mark),
+      frames: doc.frames?.filter((f) => f.id !== mark),
+    })
+    select(null)
+    return
+  }
+  const t = selectedTopic()
+  if (t === doc.topics[0]) return notify('中心主题不能删除')
+  const pos = only && t.free ? layout(doc).boxes.find((b) => b.topic.id === t.id) : undefined
+  change(removeTopic(doc, t, only, pos ?? { x: 0, y: 0 }))
+  select(t.parent)
+}
+export function insertParent() {
   const t = selectedTopic(),
     { topics } = get().doc
-  if (!t.parent) return notify('中心主题不能删除')
-  const ids = subtree(topics, t.id)
-  change({ topics: topics.filter((v) => !ids.has(v.id)) })
-  select(t.parent)
+  if (t === topics[0]) return notify('中心主题没有父主题')
+  const parent: Topic = {
+    id: id(),
+    text: '父主题',
+    parent: t.parent,
+    side: t.side,
+    branch: t.branch,
+    free: t.free,
+    summary: t.summary,
+    dx: t.dx,
+    dy: t.dy,
+  }
+  const next = topics.slice()
+  next.splice(topics.indexOf(t), 1, parent, {
+    ...t,
+    parent: parent.id,
+    free: undefined,
+    summary: undefined,
+    dx: 0,
+    dy: 0,
+  })
+  change({ topics: next })
+  select(parent.id, true)
+}
+export function reorder(delta: -1 | 1) {
+  const topics = reordered(get().doc, selectedTopic(), delta)
+  if (topics) change({ topics })
+}
+export function floating(free: Point, summary?: string[]) {
+  const t: Topic = { id: id(), parent: null, text: summary ? '概要' : '自由主题', free, summary }
+  change({ topics: [...get().doc.topics, t] })
+  select(t.id, true)
+}
+export function newDocument() {
+  const doc = newMap()
+  openFile(doc, true)
+  select(doc.topics[0].id)
+}
+export function selectMore(key: string) {
+  const { selected, extra } = get()
+  const all = new Set([...extra, ...(selected ? [selected] : [])])
+  if (all.has(key)) all.delete(key)
+  else all.add(key)
+  const keys = [...all]
+  select(keys.pop() ?? null)
+  set({ extra: keys })
+}
+function members() {
+  return [...get().extra, selectedTopic().id]
+}
+export function summarize() {
+  const ids = members()
+  const b = layout(get().doc).boxes.find((b) => b.topic.id === ids[0])
+  floating({ x: (b?.x ?? 0) + 230, y: b?.y ?? 0 }, ids)
+}
+export function chooseMark(key: string, edit = false) {
+  select(null)
+  set({ mark: key, dialog: edit ? 'label' : null })
+}
+export function frame() {
+  const f = { id: id(), members: members(), text: '' }
+  change({ frames: [...(get().doc.frames ?? []), f] })
+  chooseMark(f.id)
+}
+export function beginRelation() {
+  const t = selectedTopic()
+  select(t.id)
+  set({ connecting: t.id, mode: 'select' })
+}
+export function finishRelation(to: string) {
+  const { connecting: from, doc } = get()
+  if (!from || from === to) return notify('请点选另一个主题')
+  const r = { id: id(), from, to, text: '' }
+  change({ relations: [...(doc.relations ?? []), r] })
+  chooseMark(r.id)
+}
+export function updateRelation(r: Relation) {
+  if (r.from === r.to) return notify('联系需要两个不同的主题')
+  change({ relations: get().doc.relations?.map((v) => (v.id === r.id ? r : v)) })
+}
+export function saveNow() {
+  save(get().doc)
+  return writes.then(() => {
+    if (get().save === 'idle') notify('导图已保存到本机')
+  })
 }
 export function toggle(t: Topic) {
   if (!get().doc.topics.some((k) => k.parent === t.id)) return
@@ -194,60 +310,69 @@ export function switchLayout(layout: MapFile['layout']) {
 export function move(key: string, parent: string | null, dx: number, dy: number, side: -1 | 1) {
   const { topics, layout } = get().doc,
     t = topics.find((k) => k.id === key)
-  if (!t?.parent) return
+  if (!t || t === topics[0]) return
   if (parent) {
-    if (subtree(topics, key).has(parent)) return notify('无法归属到自身或子主题')
+    if (t.summary) return notify('概要可拖动调整位置')
+    const branchIds = subtree(topics, key)
+    if (branchIds.has(parent)) return notify('无法归属到自身或子主题')
+    for (const n of sources(topics, parent)) {
+      if (branchIds.has(n.id)) return notify('不能将主题放到它自己的概要下')
+    }
     const next = topics
       .filter((n) => n !== t)
       .map((n) => (n.id === parent ? { ...n, collapsed: false } : n))
     next.push({
       ...t,
+      free: undefined,
       parent,
       dx: 0,
       dy: 0,
       ...(parent === topics[0].id ? { ...branchInfo(next), side } : {}),
     })
     change({ topics: next })
+  } else if (t.free && !t.summary) {
+    patchTopic(t.id, { free: { x: t.free.x + dx, y: t.free.y + dy } })
   } else if (t.parent === topics[0].id && layout === 'mind' && side !== t.side) {
     patchTopic(t.id, { side, dx: 0, dy: 0 })
   } else if (Math.hypot(dx, dy) > 2) patchTopic(t.id, { dx: (t.dx ?? 0) + dx, dy: (t.dy ?? 0) + dy })
   select(key)
 }
-let copied: Topic[] = []
+let copied: ReturnType<typeof branch> | undefined
 export function copyBranch() {
-  const t = selectedTopic(),
-    { topics } = get().doc,
-    ids = subtree(topics, t.id)
-  copied = [t, ...topics.filter((n) => n !== t && ids.has(n.id))]
+  const t = selectedTopic()
+  copied = branch(get().doc, t)
   navigator.clipboard?.writeText(t.text).catch(() => {})
   notify('已复制主题及分支')
 }
 export function pasteBranch(plain?: string) {
-  if (plain && plain !== copied[0]?.text) return insert(false, plain)
-  if (!copied.length) return notify('请先复制主题')
-  const { topics } = get().doc,
-    parent = selectedTopic().id,
-    keys = new Map(copied.map((n) => [n.id, id()]))
-  const pasted = copied.map((t, i) => ({
-    ...t,
-    id: keys.get(t.id)!,
-    parent: i ? keys.get(t.parent!)! : parent,
-    ...(!i ? { dx: 0, dy: 0, ...(parent === topics[0].id ? branchInfo(topics) : {}) } : {}),
-  }))
-  change({
-    topics: [...topics.map((t) => (t.id === parent ? { ...t, collapsed: false } : t)), ...pasted],
-  })
-  select(pasted[0].id)
+  if (plain && plain !== copied?.topics[0].text) return insert(false, plain)
+  if (!copied) return notify('请先复制主题')
+  const { patch, key } = cloneBranch(get().doc, copied, selectedTopic(), false)
+  change(patch)
+  select(key)
+}
+export function duplicate() {
+  const { doc } = get(),
+    t = selectedTopic()
+  if (t === doc.topics[0]) return openFile({ ...doc, id: id(), name: doc.name + ' 副本' }, true)
+  const { patch, key } = cloneBranch(doc, branch(doc, t), t, true)
+  change(patch)
+  select(key)
+}
+function* sources(topics: Topic[], key: string) {
+  const byId = new Map(topics.map((n) => [n.id, n]))
+  const dependencies = new Set([key])
+  for (const id of dependencies) {
+    const n = byId.get(id)!
+    yield n
+    if (n.parent) dependencies.add(n.parent)
+    if (n.summary) for (const member of n.summary) dependencies.add(member)
+  }
 }
 export function reveal(t: Topic) {
-  const { topics } = get().doc,
-    byId = new Map(topics.map((n) => [n.id, n])),
-    parents = new Set<string>()
-  let p = t.parent
-  while (p) {
-    parents.add(p)
-    p = byId.get(p)?.parent ?? null
-  }
+  const { topics } = get().doc
+  const parents = new Set<string>()
+  for (const n of sources(topics, t.id)) if (n.parent) parents.add(n.parent)
   if (topics.some((n) => n.collapsed && parents.has(n.id)))
     change({ topics: topics.map((n) => (parents.has(n.id) ? { ...n, collapsed: false } : n)) })
   select(t.id)

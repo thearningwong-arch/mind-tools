@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import {
   ChevronDown,
+  FilePlus2,
+  CornerLeftUp,
   CloudCheck,
   FolderOpen,
   Undo2,
@@ -34,10 +36,12 @@ import {
   SquarePen,
   Network,
 } from 'lucide-react'
+import { flushSync } from 'react-dom'
+import { DetailDialog } from './components/TopicTools'
 import { Canvas } from './components/Canvas'
 import { Inspector, IconPicker } from './components/Inspector'
-import { Files, Find, Shortcuts } from './components/Dialogs'
-import { ExportDialog, exportJson } from './export/Dialog'
+import { Files, Find, Shortcuts, summaryShortcut } from './components/Dialogs'
+import { ExportDialog, exportJson, exportMarkdown, saveDocument } from './export/Dialog'
 import { layout } from './core/layout'
 import { attachImage, chooseImage } from './core/attach'
 import { verifyImage } from './core/image'
@@ -59,6 +63,14 @@ import {
   patchTopic,
   openFile,
   switchLayout,
+  newDocument,
+  insertParent,
+  duplicate,
+  frame,
+  beginRelation,
+  summarize,
+  reorder,
+  chooseMark,
 } from './core/store'
 
 type Popup = 'files' | 'search' | 'help' | 'export' | 'pdf' | 'png' | 'svg' | 'icons' | 'context' | null
@@ -93,7 +105,7 @@ export default function App() {
     const editable = (target: EventTarget | null) =>
       target instanceof Element && !!target.closest('input,textarea,select,[contenteditable]')
     const paste = (e: ClipboardEvent) => {
-      if (!editable(e.target) && !popup) {
+      if (!editable(e.target) && !popup && !get().dialog) {
         e.preventDefault()
         const image = Array.from(e.clipboardData?.files ?? []).find((f) => f.type.startsWith('image/'))
         if (image) return void attachImage(image)
@@ -101,11 +113,20 @@ export default function App() {
       }
     }
     const key = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return
+      if (e.defaultPrevented) return
+      const { dialog, selected, mark, connecting } = get()
+      if (e.isComposing || e.keyCode === 229) {
+        if (!popup && !dialog && selected && !editable(e.target) && !get().editing)
+          flushSync(() => select(selected, true, ''))
+        return
+      }
       const k = e.key.toLowerCase(),
         cmd = e.metaKey || e.ctrlKey
       if (k === 'escape' && !get().editing) {
-        if (popup) close()
+        if (dialog) set({ dialog: null })
+        else if (popup) close()
+        else if (connecting) set({ connecting: null })
+        else if (mark) select(null)
         else if (zen) setZen(false)
         else {
           select(null)
@@ -113,13 +134,36 @@ export default function App() {
         }
         return
       }
-      if (popup || editable(e.target) || e.altKey || !get().ready) return
+      if (popup || dialog || editable(e.target) || !get().ready) return
       const act = (f: () => void) => {
         e.preventDefault()
         f()
       }
+      if (e.altKey) {
+        if (!cmd && selected && (k === 'arrowup' || k === 'arrowdown'))
+          act(() => reorder(k === 'arrowup' ? -1 : 1))
+        return
+      }
       if (cmd) {
+        if ('Ctrl+' + (e.shiftKey ? 'Shift+' : '') + k.toUpperCase() === summaryShortcut())
+          return act(summarize)
+        if (e.shiftKey) {
+          if (k === 'r') return act(beginRelation)
+          if (k === 'b') return act(frame)
+          if (k === 'n') return act(() => set({ dialog: 'note' }))
+        }
         switch (k) {
+          case 'n':
+            return act(newDocument)
+          case 'k':
+            return act(() => set({ dialog: 'link' }))
+          case 'd':
+            return act(duplicate)
+          case 'enter':
+            return act(insertParent)
+          case 'delete':
+          case 'backspace':
+            return act(() => erase(true))
           case 'z':
             return act(() => history(e.shiftKey))
           case 'y':
@@ -128,7 +172,7 @@ export default function App() {
             return act(copyBranch)
           case 'x':
             return act(() => {
-              if (selectedTopic().parent) {
+              if (selectedTopic() !== get().doc.topics[0]) {
                 copyBranch()
                 erase()
               }
@@ -138,7 +182,7 @@ export default function App() {
           case 'o':
             return act(() => pop('files'))
           case 's':
-            return act(saveJSON)
+            return act(saveDocument)
           case '/':
             return act(() => toggle(selectedTopic()))
           default:
@@ -146,11 +190,15 @@ export default function App() {
         }
       }
       if (e.target instanceof HTMLButtonElement && ['enter', ' '].includes(k)) return
+      if (mark && [' ', 'f2', 'enter'].includes(k)) return act(() => chooseMark(mark, true))
+      if (selected && e.key.length === 1 && k !== ' ' && get().mode === 'select')
+        return act(() => select(selected, true, e.key))
       switch (k) {
         case 'tab':
           return act(() => insert())
         case 'enter':
-          return act(() => insert(true))
+          return act(() => insert(true, undefined, e.shiftKey))
+        case ' ':
         case 'f2':
           return act(edit)
         case 'delete':
@@ -189,9 +237,6 @@ export default function App() {
             })
             select(key)
           })
-        default:
-          if (e.key.length === 1 && e.key !== ' ' && get().selected)
-            act(() => select(get().selected, true, e.key))
       }
     }
     window.addEventListener('keydown', key)
@@ -211,7 +256,8 @@ export default function App() {
       onDrop={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
-        if (popup || !(e.target instanceof Element) || !e.target.closest('.canvas')) return
+        if (popup || get().dialog || !(e.target instanceof Element) || !e.target.closest('.canvas'))
+          return
         if (e.dataTransfer.files.length !== 1) return notify('请一次添加一张图片')
         const key = e.target.closest<HTMLElement>('[data-topic]')?.dataset.topic
         void attachImage(e.dataTransfer.files[0], key)
@@ -231,6 +277,9 @@ export default function App() {
             <span>Mind Lite</span>
           </div>
           <i />
+          <button className="btn" title="新建导图 (Ctrl+N)" onClick={newDocument}>
+            <FilePlus2 />
+          </button>
           <button
             title="我的导图 (Ctrl+O)"
             className="filename flex items-center min-w-0"
@@ -271,7 +320,7 @@ export default function App() {
               <Redo2 />
             </button>
             <i />
-            <button className="btn" title="查找主题 (Ctrl+F)" onClick={() => pop('search')}>
+            <button className="btn" title="查找主题与替换 (Ctrl+F)" onClick={() => pop('search')}>
               <Search />
             </button>
             <button
@@ -389,6 +438,15 @@ export default function App() {
             SVG 图片<small>矢量</small>
           </button>
           <hr />
+          <button
+            onClick={() => {
+              exportMarkdown(get().doc)
+              close()
+            }}
+          >
+            <FileText />
+            Markdown<small>.md</small>
+          </button>
           <button onClick={saveJSON}>
             <FileJson />
             JSON 源文件
@@ -417,8 +475,8 @@ export default function App() {
         <div
           className="menu surface"
           style={{
-            left: Math.min(innerWidth - 210, pos[0]),
-            top: Math.max(6, Math.min(innerHeight - 400, pos[1])),
+            left: Math.min(innerWidth - 255, pos[0]),
+            top: Math.max(6, Math.min(innerHeight - 535, pos[1])),
             maxHeight: '96dvh',
             overflowY: 'auto',
           }}
@@ -434,7 +492,15 @@ export default function App() {
           </button>
           <button onClick={() => insert(true)}>
             <ListPlus />
-            添加同级主题
+            添加同级主题<small>Enter</small>
+          </button>
+          <button onClick={() => insert(true, undefined, true)}>
+            <ListPlus />
+            在前面添加<small>Shift+Enter</small>
+          </button>
+          <button onClick={insertParent}>
+            <CornerLeftUp />
+            插入父主题<small>Ctrl+Enter</small>
           </button>
           <button onClick={chooseImage}>
             <ImagePlus />
@@ -459,7 +525,15 @@ export default function App() {
             <Clipboard />
             粘贴分支
           </button>
-          <button onClick={erase}>
+          <button onClick={duplicate}>
+            <Copy />
+            创建副本<small>Ctrl+D</small>
+          </button>
+          <button onClick={() => erase(true)}>
+            <Trash2 />
+            仅删除主题<small>Ctrl+Del</small>
+          </button>
+          <button onClick={() => erase()}>
             <Trash2 />
             删除分支
           </button>
@@ -486,6 +560,7 @@ export default function App() {
             }
         }}
       />
+      {get().dialog && <DetailDialog />}
       {popup === 'search' && <Find close={close} />}
       {popup === 'help' && <Shortcuts close={close} />}
       {(popup === 'pdf' || popup === 'svg' || popup === 'png') && (

@@ -55,22 +55,39 @@ try {
       item.setSavePath(dir + '/' + item.getFilename())
     })
   }, profile)
-  for (const type of ['JSON', 'PDF', 'PNG', 'SVG']) {
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+  await p.locator('.level0').click()
+  await p.keyboard.press(mod + '+Shift+n')
+  await p.locator('.note-editor').fill('桌面笔记')
+  await p.keyboard.press(mod + '+Enter')
+  await p.keyboard.press(mod + '+Shift+r')
+  await p.locator('.level1').first().click()
+  await expect(p.locator('.mark-handle')).toHaveCount(3)
+  await p.keyboard.press('Space')
+  await p.locator('.modal input').fill('桌面联系')
+  await p.keyboard.press('Enter')
+  for (const type of ['JSON', 'PDF', 'PNG', 'SVG', 'Markdown']) {
     await p.locator('.export').click()
     await p.locator('.export-menu button').filter({ hasText: type }).click()
-    if (type !== 'JSON') await p.getByText('确认导出').click()
-    const file = path.join(profile, '产品发布计划.' + type.toLowerCase())
+    if (type !== 'JSON' && type !== 'Markdown') await p.getByText('确认导出').click()
+    const file = path.join(profile, '产品发布计划.' + (type === 'Markdown' ? 'md' : type.toLowerCase()))
     await expect
       .poll(async () => (await readFile(file).catch(() => [])).length, { timeout: 10000 })
       .toBeGreaterThan(100)
     const bytes = await readFile(file)
+    if (type === 'Markdown') {
+      expect(bytes.toString()).toContain('桌面笔记')
+      expect(bytes.toString()).toContain('桌面联系')
+    }
     if (type === 'JSON') expect(JSON.parse(bytes).topics[0].image.data).toMatch(/^data:image/)
     if (type === 'PDF') expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1)
     if (type === 'PNG') expect(bytes.toString('ascii', 1, 4)).toBe('PNG')
     if (type === 'SVG') expect(bytes.toString()).toContain('<image ')
   }
+  await p.keyboard.press(mod + '+n')
+  await expect(p.locator('.level0')).toHaveText('中心主题')
   await p.screenshot({ path: path.join(profile, 'desktop.png') })
-  console.log('Desktop launch, image, close, restore and 4 exports passed.', profile)
+  console.log('Desktop launch, image, close, restore shortcuts and 5 exports passed.', profile)
 } finally {
   await next.app.close()
 }
