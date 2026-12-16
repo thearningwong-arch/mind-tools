@@ -73,10 +73,10 @@ foreach ($expected in @($default, $dir)) {
   Start-Sleep -Milliseconds 600
   $actual = [Wizard]::Text($edit)
   Write-Host "::notice::Suggested directory = $actual"
-  if ($actual -ne $expected) { throw "Expected [$expected] but got [$actual], registered [$((Get-ItemProperty $key -ErrorAction SilentlyContinue).InstallLocation)]" }
-  [Wizard]::SetText($edit, $dir)
+  if ([IO.Path]::TrimEndingDirectorySeparator($actual) -ne $expected) { throw "Expected [$expected] but got [$actual], registered [$((Get-ItemProperty $key -ErrorAction SilentlyContinue).InstallLocation)]" }
+  if ($expected -eq $default) { [Wizard]::SetText($edit, $dir) }
   Wait-ForCondition "selected path $dir" {
-    [Wizard]::Text($edit) -eq $dir -and [Wizard]::IsWindowEnabled([Wizard]::Find($window,1))
+    [IO.Path]::TrimEndingDirectorySeparator([Wizard]::Text($edit)) -eq $dir -and [Wizard]::IsWindowEnabled([Wizard]::Find($window,1))
   }
   [Wizard]::Next($window)
   Wait-ForCondition 'install and finish page' {
