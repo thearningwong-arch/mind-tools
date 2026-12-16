@@ -2,19 +2,21 @@
 
 一款支持 Windows、macOS 和浏览器的离线思维导图编辑器。无需注册，没有会员功能，应用不限制文件数量。编辑、排版、存储和导出都在当前设备完成，无需后台服务或在线字体。
 
-## 下载 Mind Lite
+## 下载 Mind Lite 1.2.0
 
 | 平台 | 选择版本 | 使用方法 |
 | --- | --- | --- |
-| 网页版 | [单文件 HTML](https://github.com/thearningwong-arch/mind-tools/releases/download/v1.1.0/Mind-Lite.html) | 下载后用 Chrome 或 Edge 打开，无需安装 |
-| 网页版 · 自行部署 | [网站部署包 ZIP](https://github.com/thearningwong-arch/mind-tools/releases/download/v1.1.0/Mind-Lite-Web.zip) | 解压并将全部文件部署到 HTTPS 静态服务器 |
-| Windows 电脑版 · 1.1.1 | [Windows x64 安装包 EXE](https://github.com/thearningwong-arch/mind-tools/releases/download/v1.1.1/Mind-Lite-Windows-x64-Setup.exe) | Windows 10 / 11，选择安装位置时可浏览或输入目录，如 `D:\Apps\Mind Lite` |
-| Mac 电脑版 · Apple 芯片 | [M 系列 ZIP](https://github.com/thearningwong-arch/mind-tools/releases/download/v1.1.0/Mind-Lite-Mac-Apple-Silicon.zip) | macOS 13 及以上，解压后将应用拖入「应用程序」 |
-| Mac 电脑版 · Intel | [Intel ZIP](https://github.com/thearningwong-arch/mind-tools/releases/download/v1.1.0/Mind-Lite-Mac-Intel.zip) | macOS 13 及以上，解压后将应用拖入「应用程序」 |
+| 网页版 | [单文件 HTML](https://github.com/thearningwong-arch/mind-tools/releases/download/v1.2.0/Mind-Lite.html) | 下载后用 Chrome 或 Edge 打开，无需安装 |
+| 网页版 · 自行部署 | [网站部署包 ZIP](https://github.com/thearningwong-arch/mind-tools/releases/download/v1.2.0/Mind-Lite-Web.zip) | 解压并将全部文件部署到 HTTPS 静态服务器 |
+| Windows 电脑版 | [Windows x64 安装包 EXE](https://github.com/thearningwong-arch/mind-tools/releases/download/v1.2.0/Mind-Lite-Windows-x64-Setup.exe) | Windows 10 / 11，选择安装位置时可浏览或输入目录，如 `D:\Apps\Mind Lite` |
+| Mac 电脑版 · Apple 芯片 | [M 系列 ZIP](https://github.com/thearningwong-arch/mind-tools/releases/download/v1.2.0/Mind-Lite-Mac-Apple-Silicon.zip) | macOS 13 及以上，解压后将应用拖入「应用程序」 |
+| Mac 电脑版 · Intel | [Intel ZIP](https://github.com/thearningwong-arch/mind-tools/releases/download/v1.2.0/Mind-Lite-Mac-Intel.zip) | macOS 13 及以上，解压后将应用拖入「应用程序」 |
 
 Mac 用户可在苹果菜单的「关于本机」中查看芯片或处理器。Windows 版没有发行者签名，Mac 版只有临时签名，未经 Apple 公证。系统可能限制安装。
 
-[全部版本](https://github.com/thearningwong-arch/mind-tools/releases) · [Windows 1.1.1 校验值](https://github.com/thearningwong-arch/mind-tools/releases/download/v1.1.1/SHA256SUMS.txt) · [网页和 Mac 1.1.0 校验值](https://github.com/thearningwong-arch/mind-tools/releases/download/v1.1.0/SHA256SUMS.txt) · [使用与迁移说明](使用说明.md)
+[全部版本](https://github.com/thearningwong-arch/mind-tools/releases) · [1.2.0 下载文件校验值](https://github.com/thearningwong-arch/mind-tools/releases/download/v1.2.0/SHA256SUMS.txt) · [使用与迁移说明](使用说明.md)
+
+![Mind Lite 1.2 的联系、外框、概要、主题笔记与链接示例](docs/mind-lite-1.2.png)
 
 ## 开始使用
 
