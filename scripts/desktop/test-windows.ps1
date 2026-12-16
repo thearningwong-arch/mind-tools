@@ -92,7 +92,16 @@ foreach ($expected in @($default, $dir)) {
   $shell = New-Object -ComObject WScript.Shell
   foreach ($folder in @('Programs','Desktop')) {
     $link = Join-Path ([Environment]::GetFolderPath($folder)) 'Mind Lite.lnk'
-    if (!(Test-Path $link) -or $shell.CreateShortcut($link).TargetPath -ne "$dir\Mind Lite.exe") {
+    if (!(Test-Path $link)) {
+      Write-Host "::notice::Available shortcuts: $((Get-ChildItem (Split-Path $link) -Filter '*Mind*').Name)"
+      throw "Missing shortcut $link"
+    }
+    $wsTarget = $shell.CreateShortcut($link).TargetPath
+    $explorer = New-Object -ComObject Shell.Application
+    $item = $explorer.NameSpace((Split-Path $link)).ParseName('Mind Lite.lnk')
+    $target = $item.GetLink.Path
+    Write-Host "::notice::$folder shortcut (Explorer) $target (WSH) $wsTarget"
+    if ($target -ne "$dir\Mind Lite.exe") {
       throw "Invalid shortcut $link"
     }
   }
