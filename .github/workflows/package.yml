@@ -1,0 +1,136 @@
+name: Package Mind Lite 1.2.0
+on:
+  push:
+    branches: [release/v1.2.0]
+    paths: ['.github/workflows/package.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5e5110212b892e55b9694cf241ff1bf951509a9a
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build
+          npm run portable
+          mkdir downloads
+          (cd dist && zip -qr ../downloads/Mind-Lite-Web.zip .)
+          cp portable/Mind-Lite.html downloads/
+      - name: Check and extract packaging tools
+        working-directory: ${{ runner.temp }}
+        run: |
+          for pkg in nsis_3.11-1_amd64.deb nsis-common_3.11-1_all.deb; do
+            curl -fsSLO --retry 3 "https://deb.debian.org/debian/pool/main/n/nsis/$pkg"
+          done
+          signer=apple-codesign-0.29.0-x86_64-unknown-linux-musl
+          curl -fsSLO --retry 3 "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/$signer.tar.gz"
+          sha256sum -c <<'HASHES'
+          e6eb6ffb70f0df09e95dedb2d2cf55ad3c2679f7c2ae357d0c00cc4c83178690  nsis_3.11-1_amd64.deb
+          103a3284c1a5356efa0aba90fdfc391c3cde8e7df8726377cef0f98471584047  nsis-common_3.11-1_all.deb
+          dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz
+          HASHES
+          for pkg in nsis*.deb; do dpkg-deb -x "$pkg" nsis; done
+          tar xzf "$signer.tar.gz"
+          echo "MAKENSIS=$PWD/nsis/usr/bin/makensis" >> "$GITHUB_ENV"
+          echo "NSISDIR=$PWD/nsis/usr/share/nsis" >> "$GITHUB_ENV"
+          echo "RCODESIGN=$PWD/$signer/rcodesign" >> "$GITHUB_ENV"
+      - name: Package Windows and macOS
+        run: |
+          npm run package -- darwin-arm64 darwin-x64 win32-x64
+          cp release/Mind-Lite-*.zip release/Mind-Lite-*.exe downloads/
+          cd downloads
+          sha256sum Mind-Lite* > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: downloads/
+          compression-level: 0
+          retention-days: 1
+  stage:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+      - name: Upload verified packages to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test "$(gh api repos/$GH_REPO/releases/484367206 --jq '.draft and .tag_name=="v1.2.0"')" = true
+          sha256sum -c SHA256SUMS.txt
+          gh release upload v1.2.0 Mind-Lite* SHA256SUMS.txt
+  windows:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+      - run: sha256sum -c SHA256SUMS.txt
+        shell: bash
+      - name: Exercise setup wizard, launch, upgrade and uninstall
+        shell: pwsh
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          try {
+            ./scripts/desktop/test-windows.ps1
+          } catch {
+            Write-Host "::error::$($_.Exception.Message) at $($_.ScriptStackTrace.Split("`n")[0])"
+            throw
+          }
+  mac:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            package: Apple-Silicon
+          - runner: macos-15-intel
+            package: Intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: downloads
+      - name: Verify and unpack Mac application
+        working-directory: downloads
+        run: |
+          shasum -a 256 -c SHA256SUMS.txt
+          unzip -q 'Mind-Lite-Mac-${{ matrix.package }}.zip'
+          file 'Mind Lite.app/Contents/MacOS/Mind Lite'
+      - name: Test packaged app on macOS
+        env:
+          TEST_PACKAGED: '1'
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          npm ci --no-audit --no-fund
+          export TEST_ELECTRON="$PWD/downloads/Mind Lite.app/Contents/MacOS/Mind Lite"
+          npm run test:desktop >check.log 2>&1 || { tail -25 check.log; echo "::error::$(tail -30 check.log | tr '\n' ' ' | cut -c1-1800)"; exit 1; }
+          tail -5 check.log
