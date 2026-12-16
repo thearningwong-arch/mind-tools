@@ -55,7 +55,7 @@ function Wait-ForCondition($description, [scriptblock]$check) {
     if ((Get-Date) -gt $deadline) { throw "Timed out waiting for $description" }
     Start-Sleep -Milliseconds 300
   }
-  Write-Host "::notice::Verified $description"
+  Write-Host "Verified $description"
 }
 
 foreach ($expected in @($default, $dir)) {
@@ -70,9 +70,10 @@ foreach ($expected in @($default, $dir)) {
     [Wizard]::Find($window,1019) -ne [IntPtr]::Zero -and [Wizard]::IsWindowEnabled([Wizard]::Find($window,1001))
   }
   $edit = [Wizard]::Find($window, 1019)
+  Start-Sleep -Milliseconds 600
   $actual = [Wizard]::Text($edit)
   Write-Host "::notice::Suggested directory = $actual"
-  if ($actual -ne $expected) { throw "Expected $expected" }
+  if ($actual -ne $expected) { throw "Expected [$expected] but got [$actual], registered [$((Get-ItemProperty $key -ErrorAction SilentlyContinue).InstallLocation)]" }
   [Wizard]::SetText($edit, $dir)
   Wait-ForCondition "selected path $dir" {
     [Wizard]::Text($edit) -eq $dir -and [Wizard]::IsWindowEnabled([Wizard]::Find($window,1))
@@ -82,25 +83,21 @@ foreach ($expected in @($default, $dir)) {
     (Test-Path "$dir\Uninstall.exe") -and [Wizard]::Find($window,1019) -eq [IntPtr]::Zero -and
       [Wizard]::IsWindowEnabled([Wizard]::Find($window,1))
   }
-  Write-Host "::notice::Setup finished, path=$dir"
   $registration = Get-ItemProperty $key
-  Write-Host "::notice::Registration $($registration.InstallLocation) $($registration.UninstallString)"
   if ($registration.InstallLocation -ne $dir -or $registration.UninstallString -ne ('"' + $dir + '\Uninstall.exe"')) {
     throw 'Invalid uninstall registration'
   }
   if (Test-Path "$default\Mind Lite.exe") { throw 'An unexpected copy was installed on the system drive' }
-  $shell = New-Object -ComObject WScript.Shell
+  $explorer = New-Object -ComObject Shell.Application
   foreach ($folder in @('Programs','Desktop')) {
     $link = Join-Path ([Environment]::GetFolderPath($folder)) 'Mind Lite.lnk'
     if (!(Test-Path $link)) {
       Write-Host "::notice::Available shortcuts: $((Get-ChildItem (Split-Path $link) -Filter '*Mind*').Name)"
       throw "Missing shortcut $link"
     }
-    $wsTarget = $shell.CreateShortcut($link).TargetPath
-    $explorer = New-Object -ComObject Shell.Application
     $item = $explorer.NameSpace((Split-Path $link)).ParseName('Mind Lite.lnk')
     $target = $item.GetLink.Path
-    Write-Host "::notice::$folder shortcut (Explorer) $target (WSH) $wsTarget"
+    Write-Host "::notice::$folder shortcut (Explorer) $target"
     if ($target -ne "$dir\Mind Lite.exe") {
       throw "Invalid shortcut $link"
     }
@@ -117,6 +114,16 @@ foreach ($expected in @($default, $dir)) {
   $app.CloseMainWindow() | Out-Null
   Wait-ForCondition 'Mind Lite exit' { !(Get-Process -Name 'Mind Lite' -ErrorAction SilentlyContinue) }
 }
+Start-Process $link
+Wait-ForCondition 'launch via shortcut' {
+  Get-Process -Name 'Mind Lite' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }
+}
+$app = Get-Process -Name 'Mind Lite' | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+if ($app.Path -ne "$dir\Mind Lite.exe") { throw "Unexpected app location $($app.Path)" }
+Write-Host "::notice::Shortcut launched $($app.Path)"
+Start-Sleep -Seconds 2
+$app.CloseMainWindow() | Out-Null
+Wait-ForCondition 'app exit' { !(Get-Process -Name 'Mind Lite' -ErrorAction SilentlyContinue) }
 Set-Content "$dir\keep.txt" 'user file'
 Start-Process -FilePath "$dir\Uninstall.exe" -ArgumentList '/S' -Wait
 Wait-ForCondition 'uninstaller cleanup' {
