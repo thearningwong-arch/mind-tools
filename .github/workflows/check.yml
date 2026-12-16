@@ -38,4 +38,9 @@ jobs:
         run: |
           $hash = (Get-FileHash '.\Mind-Lite-Windows-x64-Setup.exe').Hash
           if ($hash -ne (Get-Content .\SHA256SUMS.txt).Split(' ')[0]) { throw 'Invalid installer hash' }
-          ./scripts/desktop/test-windows.ps1
+          try {
+            ./scripts/desktop/test-windows.ps1
+          } catch {
+            Write-Host "::error::$($_.Exception.Message) at $($_.ScriptStackTrace.Split("`n")[0])"
+            throw
+          }

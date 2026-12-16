@@ -55,7 +55,7 @@ function Wait-ForCondition($description, [scriptblock]$check) {
     if ((Get-Date) -gt $deadline) { throw "Timed out waiting for $description" }
     Start-Sleep -Milliseconds 300
   }
-  Write-Host "Verified $description"
+  Write-Host "::notice::Verified $description"
 }
 
 foreach ($expected in @($default, $dir)) {
@@ -71,7 +71,7 @@ foreach ($expected in @($default, $dir)) {
   }
   $edit = [Wizard]::Find($window, 1019)
   $actual = [Wizard]::Text($edit)
-  Write-Host "Suggested directory = $actual"
+  Write-Host "::notice::Suggested directory = $actual"
   if ($actual -ne $expected) { throw "Expected $expected" }
   [Wizard]::SetText($edit, $dir)
   Wait-ForCondition "selected path $dir" {
@@ -82,7 +82,9 @@ foreach ($expected in @($default, $dir)) {
     (Test-Path "$dir\Uninstall.exe") -and [Wizard]::Find($window,1019) -eq [IntPtr]::Zero -and
       [Wizard]::IsWindowEnabled([Wizard]::Find($window,1))
   }
+  Write-Host "::notice::Setup finished, path=$dir"
   $registration = Get-ItemProperty $key
+  Write-Host "::notice::Registration $($registration.InstallLocation) $($registration.UninstallString)"
   if ($registration.InstallLocation -ne $dir -or $registration.UninstallString -ne ('"' + $dir + '\Uninstall.exe"')) {
     throw 'Invalid uninstall registration'
   }
@@ -101,7 +103,7 @@ foreach ($expected in @($default, $dir)) {
     Get-Process -Name 'Mind Lite' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }
   }
   $app = Get-Process -Name 'Mind Lite' | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
-  Write-Host "Opened $($app.Path) with title $($app.MainWindowTitle)"
+  Write-Host "::notice::Opened $($app.Path) with title $($app.MainWindowTitle)"
   Start-Sleep -Seconds 2
   $app.CloseMainWindow() | Out-Null
   Wait-ForCondition 'Mind Lite exit' { !(Get-Process -Name 'Mind Lite' -ErrorAction SilentlyContinue) }
