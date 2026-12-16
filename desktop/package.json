@@ -1,7 +1,7 @@
 {
   "name": "mind-lite",
   "productName": "Mind Lite",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "main": "main.cjs",
   "private": true
 }
